@@ -1,0 +1,21 @@
+{
+  "events": "text",
+  "gateway": {
+    "protocol": "mock",
+    "channel": "voice"
+  },
+  "audio": {
+    "backend": "mock",
+    "mock_utterances": [
+      "Olá, tudo bem?",
+      "Qual é a minha agenda de hoje?"
+    ]
+  },
+  "stt": {
+    "provider": "mock"
+  },
+  "tts": {
+    "provider": "mock",
+    "private_provider": "mock"
+  }
+}

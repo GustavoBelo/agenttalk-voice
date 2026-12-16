@@ -1,0 +1,40 @@
+{
+  "events": "text",
+  "gateway": {
+    "url": "https://gateway.example.com",
+    "protocol": "http",
+    "sessions_path": "/v1/sessions",
+    "refresh_path": "/v1/sessions/refresh",
+    "channel": "voice",
+    "timeout_ms": 40000,
+    "auth": {
+      "mode": "bearer",
+      "token_env": "AGENTTALK_TOKEN",
+      "refresh_token_env": "AGENTTALK_REFRESH_TOKEN",
+      "authorize_url": "https://gateway.example.com/authorize",
+      "remember": false
+    }
+  },
+  "audio": {
+    "backend": "adapter",
+    "device": "",
+    "threshold": 600,
+    "speaker_guard": false,
+    "echo_decay_ms": 550
+  },
+  "stt": {
+    "provider": "faster-whisper",
+    "model": "large-v3",
+    "language": "pt",
+    "device": "cpu",
+    "compute_type": "int8",
+    "cpu_threads": 4,
+    "local_only": true
+  },
+  "tts": {
+    "provider": "edge-tts",
+    "voice": "pt-BR-FranciscaNeural",
+    "private_provider": "piper",
+    "private_piper_model": "/path/to/local-piper-voice.onnx"
+  }
+}
