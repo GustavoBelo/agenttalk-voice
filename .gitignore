@@ -1,0 +1,23 @@
+# Build artifacts
+/bin/
+/agenttalk-voice
+*.exe
+*.test
+*.out
+coverage.txt
+
+# Python cache
+__pycache__/
+*.py[cod]
+.venv/
+
+# Local personal configs, recordings, and models
+*.wav
+*.pcm
+*.mp3
+*.ogg
+*.onnx
+*.onnx.json
+.env
+.env.*
+config.local.json

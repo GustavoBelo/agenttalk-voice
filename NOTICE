@@ -1,0 +1,15 @@
+AgentTalk Voice builds on earlier open-source voice experiments.
+
+TECHO5, https://github.com/HuskerMinion/techo5 (MIT License)
+  Copyright (c) 2026 TECHO5 contributors.
+  The mono 16 kHz PCM framing, RMS voice-activity segmentation, barge-in
+  interruption loop (`voice/stream.go`, `voice/run.go`), and desktop audio
+  adapter patterns were adapted from the `feature/shared-voice` branch of
+  `GustavoBelo/emily-home`, a fork of TECHO5 Dot.
+
+External optional runtimes (not vendored in this repository):
+  - PortAudio / python-sounddevice: local microphone capture and playback.
+  - faster-whisper: local speech-to-text transcription.
+  - Piper TTS: local text-to-speech synthesis for personal/private content.
+  - edge-tts and FFmpeg: optional neural text-to-speech and PCM conversion.
+  - Secret Service (`secret-tool`): optional desktop keyring token storage.
