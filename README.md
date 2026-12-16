@@ -9,11 +9,41 @@ and gateway session renewal.
 The exact same `agenttalk-voice` binary runs interactively in a terminal and
 under desktop overlays such as `agenttalk-omarchy` (`--events jsonl`).
 
-## Build
+## Build & Local Installation
 
 ```sh
+# Build only
 cargo build --release
+
+# Preview or run reversible XDG installation
+./scripts/install.sh --dry-run
+./scripts/install.sh
+
+# Preview or run clean uninstallation (preserves user config and optional venv)
+./scripts/uninstall.sh --dry-run
+./scripts/uninstall.sh
 ```
+
+`install.sh` builds the release binary, installs `agenttalk-voice` and
+`adapter/device.py` under `${XDG_DATA_HOME:-$HOME/.local/share}/agenttalk-voice/`,
+and symlinks `${XDG_BIN_HOME:-$HOME/.local/bin}/agenttalk-voice` so overlays
+such as `agenttalk-omarchy` can run `agenttalk-voice --events jsonl` directly
+from `$PATH`.
+
+### Optional Python venv for local STT/TTS & audio adapter
+
+For real audio capture, `faster-whisper`, local `piper` (required for personal
+replies), and `edge-tts`, create an isolated virtual environment inside the
+installed data directory:
+
+```sh
+python3 -m venv "${XDG_DATA_HOME:-$HOME/.local/share}/agenttalk-voice/.venv"
+"${XDG_DATA_HOME:-$HOME/.local/share}/agenttalk-voice/.venv/bin/pip" install \
+  faster-whisper piper-tts edge-tts sounddevice numpy
+```
+
+Then point `adapter.python_bin` in your XDG config (`voice.json`) to that venv's
+Python binary (or set `AGENTTALK_PYTHON` / `--python`).
 
 ## Quick validation (same binary, config-only switch)
 
@@ -29,8 +59,23 @@ export AGENTTALK_REFRESH_TOKEN="<refresh-token>"
 
 ## Configuration
 
-Settings can be provided via `--config <file.json>`, `AGENTTALK_*` environment
-variables, or CLI flags (precedence: CLI flags > env vars > config file > defaults):
+Settings can be provided via `--config <file.json>`, `AGENTTALK_CONFIG`,
+`AGENTTALK_*` environment variables, or CLI flags (precedence:
+**CLI flags > env vars > config file > defaults**).
+
+When neither `--config` nor `AGENTTALK_CONFIG` is set, `agenttalk-voice`
+automatically loads `${XDG_CONFIG_HOME:-$HOME/.config}/agenttalk/voice.json` if
+that file exists.
+
+When `--adapter` / `AGENTTALK_ADAPTER` is not set, `adapter/device.py` is
+resolved in order from:
+
+1. Relative to the running `agenttalk-voice` executable (including installed
+   `../share/agenttalk-voice/adapter/device.py` and repo `target/*/`)
+2. `${XDG_DATA_HOME:-$HOME/.local/share}/agenttalk-voice/adapter/device.py`
+3. `./adapter/device.py`
+
+Key options:
 
 - **Devices**: `--device`, `--input-device`, `--output-device`, `--threshold`, `--speaker-guard`
 - **STT model**: `--whisper-model` (default `large-v3`), `--language` (default `pt`)

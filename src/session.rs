@@ -20,31 +20,81 @@ pub enum SessionError {
 }
 
 pub fn resolve_adapter_path(configured: &str) -> Result<String, String> {
+    resolve_adapter_path_with(
+        configured,
+        env::current_exe().ok(),
+        env::var("XDG_DATA_HOME").ok(),
+        env::var("HOME").ok(),
+        PathBuf::from("."),
+    )
+}
+
+fn resolve_adapter_path_with(
+    configured: &str,
+    exe: Option<PathBuf>,
+    xdg_data_home: Option<String>,
+    home: Option<String>,
+    cwd: PathBuf,
+) -> Result<String, String> {
     if !configured.is_empty() {
         let p = PathBuf::from(configured);
-        if p.exists() {
+        if p.is_file() {
             return Ok(configured.to_owned());
         }
         return Err(format!("adapter script not found at {configured}"));
     }
 
-    let mut candidates = vec![PathBuf::from("adapter").join("device.py")];
-    if let Ok(exe) = env::current_exe()
-        && let Some(dir) = exe.parent()
-    {
-        candidates.push(dir.join("adapter").join("device.py"));
-        candidates.push(dir.join("..").join("adapter").join("device.py"));
-        candidates.push(dir.join("..").join("..").join("adapter").join("device.py"));
+    let mut candidates = Vec::new();
+
+    if let Some(exe_path) = exe {
+        let mut exe_dirs = Vec::new();
+        if let Some(dir) = exe_path.parent() {
+            exe_dirs.push(dir.to_path_buf());
+        }
+        if let Ok(canon) = exe_path.canonicalize()
+            && let Some(dir) = canon.parent()
+        {
+            let dir_buf = dir.to_path_buf();
+            if !exe_dirs.contains(&dir_buf) {
+                exe_dirs.push(dir_buf);
+            }
+        }
+        for dir in exe_dirs {
+            candidates.push(dir.join("adapter").join("device.py"));
+            candidates.push(
+                dir.join("..")
+                    .join("share")
+                    .join("agenttalk-voice")
+                    .join("adapter")
+                    .join("device.py"),
+            );
+            candidates.push(dir.join("..").join("adapter").join("device.py"));
+            candidates.push(dir.join("..").join("..").join("adapter").join("device.py"));
+        }
+    }
+
+    if let Some(data_home) = xdg_data_home.filter(|v| !v.is_empty()) {
         candidates.push(
-            dir.join("..")
+            PathBuf::from(data_home)
+                .join("agenttalk-voice")
+                .join("adapter")
+                .join("device.py"),
+        );
+    } else if let Some(home_dir) = home.filter(|v| !v.is_empty()) {
+        candidates.push(
+            PathBuf::from(home_dir)
+                .join(".local")
                 .join("share")
                 .join("agenttalk-voice")
                 .join("adapter")
                 .join("device.py"),
         );
     }
+
+    candidates.push(cwd.join("adapter").join("device.py"));
+
     for candidate in candidates {
-        if candidate.exists() {
+        if candidate.is_file() {
             return Ok(candidate.to_string_lossy().into_owned());
         }
     }
@@ -395,5 +445,76 @@ mod tests {
             }
         }
         assert_eq!(idx, expected.len(), "missing expected states in {states:?}");
+    }
+
+    #[test]
+    fn test_resolve_adapter_path_precedence() {
+        let root = env::temp_dir().join(format!("agenttalk-voice-adapter-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+
+        let exe_dir = root.join("install");
+        let exe_adapter = exe_dir.join("adapter").join("device.py");
+        let xdg_data = root.join("xdg_data");
+        let xdg_adapter = xdg_data
+            .join("agenttalk-voice")
+            .join("adapter")
+            .join("device.py");
+        let cwd_dir = root.join("cwd");
+        let cwd_adapter = cwd_dir.join("adapter").join("device.py");
+
+        for p in [&exe_adapter, &xdg_adapter, &cwd_adapter] {
+            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+            std::fs::write(p, "# stub\n").unwrap();
+        }
+
+        // 1. Relative to current_exe wins over XDG data and ./adapter/device.py.
+        let found = resolve_adapter_path_with(
+            "",
+            Some(exe_dir.join("agenttalk-voice")),
+            Some(xdg_data.to_string_lossy().into_owned()),
+            None,
+            cwd_dir.clone(),
+        )
+        .unwrap();
+        assert_eq!(PathBuf::from(found), exe_adapter);
+
+        // 2. XDG data home wins over ./adapter/device.py when exe-relative is absent.
+        let found = resolve_adapter_path_with(
+            "",
+            Some(root.join("other_bin").join("agenttalk-voice")),
+            Some(xdg_data.to_string_lossy().into_owned()),
+            None,
+            cwd_dir.clone(),
+        )
+        .unwrap();
+        assert_eq!(PathBuf::from(found), xdg_adapter);
+
+        // 3. ./adapter/device.py is used as fallback when installed paths are absent.
+        let found = resolve_adapter_path_with(
+            "",
+            Some(root.join("other_bin").join("agenttalk-voice")),
+            Some(root.join("empty_xdg").to_string_lossy().into_owned()),
+            None,
+            cwd_dir.clone(),
+        )
+        .unwrap();
+        assert_eq!(PathBuf::from(found), cwd_adapter);
+
+        // 4. Explicit configured path wins over everything and errors if missing.
+        let found = resolve_adapter_path_with(
+            cwd_adapter.to_str().unwrap(),
+            Some(exe_dir.join("agenttalk-voice")),
+            Some(xdg_data.to_string_lossy().into_owned()),
+            None,
+            cwd_dir,
+        )
+        .unwrap();
+        assert_eq!(PathBuf::from(found), cwd_adapter);
+        assert!(
+            resolve_adapter_path_with("/nonexistent/device.py", None, None, None, root.clone())
+                .is_err()
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

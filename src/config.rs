@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::env;
 use std::fs;
-use std::path::Path;
+use std::path::PathBuf;
 
 /// Runtime configuration for `agenttalk-voice`.
 /// Precedence: CLI flags > `AGENTTALK_*` env vars > JSON config file > defaults.
@@ -205,26 +205,70 @@ impl Default for HistoryConfig {
     }
 }
 
+pub fn default_config_path() -> Option<PathBuf> {
+    default_config_path_with(|k| env::var(k).ok())
+}
+
+fn default_config_path_with<F>(get_env: F) -> Option<PathBuf>
+where
+    F: Fn(&str) -> Option<String>,
+{
+    if let Some(dir) = get_env("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
+        return Some(PathBuf::from(dir).join("agenttalk").join("voice.json"));
+    }
+    if let Some(home) = get_env("HOME").filter(|v| !v.is_empty()) {
+        return Some(
+            PathBuf::from(home)
+                .join(".config")
+                .join("agenttalk")
+                .join("voice.json"),
+        );
+    }
+    None
+}
+
 impl Config {
     pub fn load(path: Option<&str>) -> Result<Self, String> {
-        let env_path = env::var("AGENTTALK_CONFIG").ok().filter(|v| !v.is_empty());
-        let resolved = path.filter(|v| !v.is_empty()).map(str::to_owned).or(env_path);
+        Self::load_with_env(path, |k| env::var(k).ok())
+    }
+
+    fn load_with_env<F>(path: Option<&str>, get_env: F) -> Result<Self, String>
+    where
+        F: Fn(&str) -> Option<String>,
+    {
+        let env_path = get_env("AGENTTALK_CONFIG").filter(|v| !v.is_empty());
+        let explicit = path
+            .filter(|v| !v.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| env_path.map(PathBuf::from));
+
+        let resolved = match explicit {
+            Some(p) => Some(p),
+            None => default_config_path_with(&get_env).filter(|p| p.is_file()),
+        };
 
         let mut cfg = if let Some(file_path) = resolved {
-            let raw = fs::read_to_string(Path::new(&file_path))
-                .map_err(|e| format!("read config {file_path}: {e}"))?;
+            let raw = fs::read_to_string(&file_path)
+                .map_err(|e| format!("read config {}: {e}", file_path.display()))?;
             serde_json::from_str::<Config>(&raw)
-                .map_err(|e| format!("parse config {file_path}: {e}"))?
+                .map_err(|e| format!("parse config {}: {e}", file_path.display()))?
         } else {
             Config::default()
         };
-        cfg.apply_env();
+        cfg.apply_env_with(&get_env);
         Ok(cfg)
     }
 
     pub fn apply_env(&mut self) {
+        self.apply_env_with(|k| env::var(k).ok());
+    }
+
+    fn apply_env_with<F>(&mut self, get_env: F)
+    where
+        F: Fn(&str) -> Option<String>,
+    {
         let set = |key: &str, target: &mut String| {
-            if let Ok(v) = env::var(key)
+            if let Some(v) = get_env(key)
                 && !v.is_empty()
             {
                 *target = v;
@@ -244,13 +288,13 @@ impl Config {
         set("AGENTTALK_AUTHORIZE_URL", &mut self.gateway.auth.authorize_url);
         set("AGENTTALK_CLIENT_ID", &mut self.gateway.auth.client_id);
 
-        if env::var("AGENTTALK_SESSION_RESUME").as_deref() == Ok("1") {
+        if get_env("AGENTTALK_SESSION_RESUME").as_deref() == Some("1") {
             self.gateway.resume = true;
         }
-        if env::var("AGENTTALK_ALLOW_INSECURE_LOOPBACK").as_deref() == Ok("1") {
+        if get_env("AGENTTALK_ALLOW_INSECURE_LOOPBACK").as_deref() == Some("1") {
             self.gateway.allow_insecure_loopback = true;
         }
-        if env::var("AGENTTALK_REMEMBER").as_deref() == Ok("1") {
+        if get_env("AGENTTALK_REMEMBER").as_deref() == Some("1") {
             self.gateway.auth.remember = true;
         }
 
@@ -258,12 +302,12 @@ impl Config {
         set("AGENTTALK_AUDIO_DEVICE", &mut self.audio.device);
         set("AGENTTALK_INPUT_DEVICE", &mut self.audio.input_device);
         set("AGENTTALK_OUTPUT_DEVICE", &mut self.audio.output_device);
-        if let Ok(v) = env::var("AGENTTALK_THRESHOLD")
+        if let Some(v) = get_env("AGENTTALK_THRESHOLD")
             && let Ok(parsed) = v.parse::<u16>()
         {
             self.audio.threshold = parsed;
         }
-        if env::var("AGENTTALK_SPEAKER_GUARD").as_deref() == Ok("1") {
+        if get_env("AGENTTALK_SPEAKER_GUARD").as_deref() == Some("1") {
             self.audio.speaker_guard = true;
         }
 
@@ -431,5 +475,93 @@ mod tests {
 
         cfg.gateway.url = "https://gateway.example.com".into();
         assert!(cfg.validate().is_ok());
+    }
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let dir = env::temp_dir().join(format!(
+            "agenttalk-voice-cfg-{name}-{}",
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn test_load_xdg_config_fallback_and_precedence() {
+        let root = temp_dir("xdg");
+        let xdg_cfg = root.join("xdg_config");
+        let xdg_file = xdg_cfg.join("agenttalk").join("voice.json");
+        fs::create_dir_all(xdg_file.parent().unwrap()).unwrap();
+        fs::write(
+            &xdg_file,
+            r#"{"events":"jsonl","gateway":{"protocol":"mock","channel":"xdg-chan"},"stt":{"model":"small"}}"#,
+        )
+        .unwrap();
+
+        // 1. Automatically loads XDG_CONFIG_HOME/agenttalk/voice.json when no explicit config is set.
+        let cfg = Config::load_with_env(None, |k| match k {
+            "XDG_CONFIG_HOME" => Some(xdg_cfg.to_string_lossy().into_owned()),
+            "HOME" => Some(root.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .unwrap();
+        assert_eq!(cfg.events, "jsonl");
+        assert_eq!(cfg.gateway.protocol, "mock");
+        assert_eq!(cfg.gateway.channel, "xdg-chan");
+        assert_eq!(cfg.stt.model, "small");
+
+        // 2. Env vars override values loaded from XDG config.
+        let cfg = Config::load_with_env(None, |k| match k {
+            "XDG_CONFIG_HOME" => Some(xdg_cfg.to_string_lossy().into_owned()),
+            "AGENTTALK_CHANNEL" => Some("env-chan".into()),
+            "AGENTTALK_WHISPER_MODEL" => Some("medium".into()),
+            _ => None,
+        })
+        .unwrap();
+        assert_eq!(cfg.gateway.channel, "env-chan");
+        assert_eq!(cfg.stt.model, "medium");
+        assert_eq!(cfg.events, "jsonl");
+
+        // 3. Explicit --config overrides XDG config.
+        let explicit_file = root.join("explicit.json");
+        fs::write(&explicit_file, r#"{"gateway":{"channel":"explicit-chan"}}"#).unwrap();
+        let cfg = Config::load_with_env(Some(explicit_file.to_str().unwrap()), |k| match k {
+            "XDG_CONFIG_HOME" => Some(xdg_cfg.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .unwrap();
+        assert_eq!(cfg.gateway.channel, "explicit-chan");
+        assert_eq!(cfg.events, "text");
+
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_load_home_config_fallback_and_missing_defaults() {
+        let root = temp_dir("home");
+
+        // Missing XDG config falls back cleanly to defaults.
+        let cfg = Config::load_with_env(None, |k| match k {
+            "HOME" => Some(root.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .unwrap();
+        assert_eq!(cfg.events, "text");
+        assert_eq!(cfg.gateway.channel, "voice");
+
+        // Creating $HOME/.config/agenttalk/voice.json is picked up automatically.
+        let home_file = root.join(".config").join("agenttalk").join("voice.json");
+        fs::create_dir_all(home_file.parent().unwrap()).unwrap();
+        fs::write(&home_file, r#"{"gateway":{"channel":"home-chan"}}"#).unwrap();
+
+        let cfg = Config::load_with_env(None, |k| match k {
+            "HOME" => Some(root.to_string_lossy().into_owned()),
+            _ => None,
+        })
+        .unwrap();
+        assert_eq!(cfg.gateway.channel, "home-chan");
+
+        let _ = fs::remove_dir_all(&root);
     }
 }
