@@ -1,29 +1,30 @@
 # agenttalk-voice
 
-Embeddable terminal voice client for [AgentTalk](https://github.com/GustavoBelo/agenttalk-voice).
-Handles full-duplex audio capture and playback, local speech-to-text (`faster-whisper`),
-dual-lane text-to-speech (local **Piper** enforced for personal/private replies),
-barge-in interruption, and gateway session renewal.
+Embeddable terminal voice client for AgentTalk, written in Rust for deterministic
+low-jitter audio framing and memory safety. Handles full-duplex audio capture
+and playback, local speech-to-text (`faster-whisper`), dual-lane text-to-speech
+(local **Piper** enforced for personal/private replies), barge-in interruption,
+and gateway session renewal.
 
-The exact same `agenttalk-voice` executable runs interactively in a terminal and
+The exact same `agenttalk-voice` binary runs interactively in a terminal and
 under desktop overlays such as `agenttalk-omarchy` (`--events jsonl`).
 
 ## Build
 
 ```sh
-go build -o bin/agenttalk-voice ./cmd/agenttalk-voice
+cargo build --release
 ```
 
 ## Quick validation (same binary, config-only switch)
 
 ```sh
 # 1. Offline simulated backend
-./bin/agenttalk-voice --config examples/simulated.json --events jsonl
+./target/release/agenttalk-voice --config examples/simulated.json --events jsonl
 
 # 2. Authorized agenttalk-gateway
 export AGENTTALK_TOKEN="<bearer-token>"
 export AGENTTALK_REFRESH_TOKEN="<refresh-token>"
-./bin/agenttalk-voice --config examples/gateway-authorized.json --events jsonl
+./target/release/agenttalk-voice --config examples/gateway-authorized.json --events jsonl
 ```
 
 ## Configuration
@@ -61,4 +62,4 @@ variables, or CLI flags (precedence: CLI flags > env vars > config file > defaul
 ## License & Attribution
 
 Licensed under the [MIT License](LICENSE). See [NOTICE](NOTICE) for attribution of
-reusable voice engine components adapted from TECHO5 Dot / `emily-home`.
+reusable voice engine components ported from TECHO5 Dot / `emily-home`.
