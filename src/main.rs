@@ -19,12 +19,16 @@ fn print_help() {
          OPTIONS:\n\
          --config <PATH>              JSON configuration file\n\
          --events <text|jsonl>        Output format (default: text)\n\
+         --voice-mode <MODE>          auto, live, or local-cascade\n\
+         --engine <ENGINE>            auto, gemini-live, gpt-live-subscription, or local-cascade\n\
+         --output-rate <HZ>           Output playback sample rate (16000 or 24000)\n\
          --gateway-url <URL>          AgentTalk gateway base URL\n\
          --gateway-protocol <PROTO>   http, mcp, or mock\n\
          --auth-mode <MODE>           none, bearer, or oauth\n\
          --channel <NAME>             Gateway channel name (default: voice)\n\
          --session-id <ID>            Optional existing gateway session ID\n\
          --allow-insecure-loopback    Allow http:// on loopback addresses\n\
+         --allow-insecure-tailnet     Allow http:// on Tailscale 100.64.0.0/10 addresses\n\
          --device <NAME>              Audio device for both input and output\n\
          --input-device <NAME>        Audio input device name\n\
          --output-device <NAME>       Audio output device name\n\
@@ -96,6 +100,17 @@ fn main() {
         let res: Result<(), String> = match arg.as_str() {
             "--config" => next_arg(&args, &mut idx, "--config").map(|_| ()),
             "--events" => next_arg(&args, &mut idx, "--events").map(|v| cfg.events = v),
+            "--voice-mode" => next_arg(&args, &mut idx, "--voice-mode").map(|v| cfg.voice.mode = v),
+            "--engine" => {
+                next_arg(&args, &mut idx, "--engine").map(|v| cfg.voice.engine_preference = v)
+            }
+            "--output-rate" => next_arg(&args, &mut idx, "--output-rate").and_then(|v| {
+                let n: u32 = v
+                    .parse()
+                    .map_err(|_| format!("invalid --output-rate value: {v}"))?;
+                cfg.voice.output_sample_rate = Some(n);
+                Ok(())
+            }),
             "--gateway-url" => {
                 next_arg(&args, &mut idx, "--gateway-url").map(|v| cfg.gateway.url = v)
             }
@@ -111,6 +126,10 @@ fn main() {
             }
             "--allow-insecure-loopback" => {
                 cfg.gateway.allow_insecure_loopback = true;
+                Ok(())
+            }
+            "--allow-insecure-tailnet" => {
+                cfg.gateway.allow_insecure_tailnet = true;
                 Ok(())
             }
             "--device" => next_arg(&args, &mut idx, "--device").map(|v| cfg.audio.device = v),

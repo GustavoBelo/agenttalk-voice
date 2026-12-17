@@ -11,12 +11,22 @@ use std::path::PathBuf;
 #[serde(default)]
 pub struct Config {
     pub events: String,
+    pub voice: VoiceConfig,
     pub gateway: GatewayConfig,
     pub audio: AudioConfig,
     pub stt: SttConfig,
     pub tts: TtsConfig,
     pub adapter: AdapterConfig,
     pub history: HistoryConfig,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct VoiceConfig {
+    pub mode: String,              // "auto", "live", "local-cascade"
+    pub engine_preference: String, // "auto", "gemini-live", "gpt-live-subscription", "local-cascade"
+    pub live_ws_path: String,
+    pub output_sample_rate: Option<u32>, // 24000 (live default) or 16000 (cascade default)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -120,12 +130,24 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             events: "text".into(),
+            voice: VoiceConfig::default(),
             gateway: GatewayConfig::default(),
             audio: AudioConfig::default(),
             stt: SttConfig::default(),
             tts: TtsConfig::default(),
             adapter: AdapterConfig::default(),
             history: HistoryConfig::default(),
+        }
+    }
+}
+
+impl Default for VoiceConfig {
+    fn default() -> Self {
+        Self {
+            mode: "auto".into(),
+            engine_preference: "auto".into(),
+            live_ws_path: "/v1/sessions/{session_id}/live".into(),
+            output_sample_rate: None,
         }
     }
 }
@@ -314,6 +336,14 @@ impl Config {
         };
 
         set("AGENTTALK_EVENTS", &mut self.events);
+        set("AGENTTALK_VOICE_MODE", &mut self.voice.mode);
+        set("AGENTTALK_VOICE_ENGINE", &mut self.voice.engine_preference);
+        set("AGENTTALK_LIVE_WS_PATH", &mut self.voice.live_ws_path);
+        if let Some(v) = get_env("AGENTTALK_OUTPUT_RATE")
+            && let Ok(parsed) = v.parse::<u32>()
+        {
+            self.voice.output_sample_rate = Some(parsed);
+        }
         set("AGENTTALK_GATEWAY_URL", &mut self.gateway.url);
         set("AGENTTALK_GATEWAY_PROTOCOL", &mut self.gateway.protocol);
         set(
@@ -384,6 +414,26 @@ impl Config {
         set("AGENTTALK_ADAPTER", &mut self.adapter.script_path);
     }
 
+    /// Reports whether this config will try the gateway Live WebSocket first.
+    pub fn will_attempt_live(&self) -> bool {
+        self.gateway.protocol == "http"
+            && self.voice.mode != "local-cascade"
+            && self.voice.engine_preference != "local-cascade"
+    }
+
+    /// Resolves the output playback sample rate: explicit override if set,
+    /// otherwise 24 kHz for live-capable sessions and 16 kHz for local cascade.
+    pub fn effective_output_sample_rate(&self) -> u32 {
+        if let Some(rate) = self.voice.output_sample_rate {
+            return rate;
+        }
+        if self.will_attempt_live() {
+            24_000
+        } else {
+            16_000
+        }
+    }
+
     pub fn validate(&self) -> Result<(), String> {
         match self.events.as_str() {
             "text" | "jsonl" => {}
@@ -392,6 +442,34 @@ impl Config {
                     "unsupported events mode {other:?} (want text or jsonl)"
                 ));
             }
+        }
+
+        match self.voice.mode.as_str() {
+            "auto" | "live" | "local-cascade" => {}
+            other => {
+                return Err(format!(
+                    "unsupported voice.mode {other:?} (want auto, live, or local-cascade)"
+                ));
+            }
+        }
+        match self.voice.engine_preference.as_str() {
+            "auto" | "gemini-live" | "gpt-live-subscription" | "local-cascade" => {}
+            other => {
+                return Err(format!(
+                    "unsupported voice.engine_preference {other:?} (want auto, gemini-live, gpt-live-subscription, or local-cascade)"
+                ));
+            }
+        }
+        if let Some(rate) = self.voice.output_sample_rate
+            && rate != 16_000
+            && rate != 24_000
+        {
+            return Err(format!(
+                "unsupported voice.output_sample_rate {rate} (want 16000 or 24000)"
+            ));
+        }
+        if self.voice.mode != "local-cascade" && self.voice.live_ws_path.trim().is_empty() {
+            return Err("voice.live_ws_path must not be empty".into());
         }
 
         match self.gateway.protocol.as_str() {

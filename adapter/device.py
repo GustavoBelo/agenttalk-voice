@@ -3,9 +3,9 @@
 Adapted from the desktop voice adapter in TECHO5 Dot / emily-home (MIT License).
 
 Modes:
-  audio       Full-duplex 16 kHz mono PCM16LE capture (stdout) and playback (stdin).
+  audio       Full-duplex 16 kHz capture (stdout) and 16/24 kHz playback (stdin).
   transcribe  Persistent faster-whisper worker (uint32le len + PCM16LE -> JSON line).
-  synthesize  Text on stdin -> 16 kHz mono PCM16LE on stdout. Personal/private replies
+  synthesize  Text on stdin -> 16/24 kHz mono PCM16LE on stdout. Personal/private replies
               are strictly restricted to local Piper TTS and never sent to cloud TTS.
 """
 
@@ -28,6 +28,29 @@ import wave
 RATE = 16_000
 SAMPLES = 320
 FRAME_BYTES = SAMPLES * 2
+SUPPORTED_OUTPUT_RATES = (16_000, 24_000)
+
+
+def parse_output_rate(raw: str | None) -> int:
+    if raw is None or not raw.strip():
+        return RATE
+    try:
+        rate = int(raw.strip())
+    except ValueError as error:
+        raise ValueError(f"Invalid AGENTTALK_OUTPUT_RATE: {raw!r}") from error
+    if rate not in SUPPORTED_OUTPUT_RATES:
+        raise ValueError(
+            f"Unsupported AGENTTALK_OUTPUT_RATE {rate} (want 16000 or 24000)"
+        )
+    return rate
+
+
+def output_frame_geometry(output_rate: int) -> tuple[int, int]:
+    """Return (samples_per_20ms, bytes_per_20ms) for a validated output rate."""
+    if output_rate not in SUPPORTED_OUTPUT_RATES:
+        raise ValueError(f"Unsupported output sample rate: {output_rate}")
+    samples = output_rate // 50
+    return samples, samples * 2
 
 
 def _resolve_device(sd, name: str | None, direction: str):
@@ -59,11 +82,15 @@ def audio() -> None:
     if out_name and out_dev is None:
         sys.exit(f"Output audio device not found: {out_name}")
 
+    output_rate = parse_output_rate(os.getenv("AGENTTALK_OUTPUT_RATE"))
+    out_samples, out_frame_bytes = output_frame_geometry(output_rate)
+
     capture_failed = Event()
     closing_capture = Event()
     captured: Queue[bytes] = Queue(maxsize=8)
     pending: deque[bytes] = deque()
-    silence = bytes(FRAME_BYTES)
+    in_silence = bytes(FRAME_BYTES)
+    out_silence = bytes(out_frame_bytes)
     latency = 0.06 if (in_name == "pulse" or out_name == "pulse") else "low"
     guard_playback = os.getenv("AGENTTALK_SPEAKER_GUARD") == "1"
     echo_decay_sec = max(0.0, int(os.getenv("AGENTTALK_ECHO_DECAY_MS", "550")) / 1000.0)
@@ -74,14 +101,14 @@ def audio() -> None:
             guard_playback and (pending or time.monotonic() < listen_after)
         )
         try:
-            captured.put_nowait(silence if suppress else bytes(input_frames))
+            captured.put_nowait(in_silence if suppress else bytes(input_frames))
         except Full:
             pass
 
     def render(output, _frames, _time, _status):
         nonlocal listen_after
         if not pending:
-            output[:] = silence
+            output[:] = out_silence
             return
         if guard_playback:
             listen_after = time.monotonic() + echo_decay_sec
@@ -98,10 +125,10 @@ def audio() -> None:
     ) as mic:
         speaker = sd.RawOutputStream(
             device=out_dev,
-            samplerate=RATE,
+            samplerate=output_rate,
             channels=1,
             dtype="int16",
-            blocksize=SAMPLES,
+            blocksize=out_samples,
             latency=latency,
             callback=render,
         )
@@ -137,7 +164,7 @@ def audio() -> None:
                         continue
                     if command != b"P":
                         raise ValueError("Unknown audio command")
-                    frame = read_frame(commands)
+                    frame = read_frame(commands, out_frame_bytes)
                     if len(pending) >= 1000:
                         raise OSError("Playback queue is full")
                     pending.append(frame)
@@ -149,10 +176,10 @@ def audio() -> None:
                 worker.join(timeout=1)
 
 
-def read_frame(source) -> bytes:
+def read_frame(source, frame_bytes: int = FRAME_BYTES) -> bytes:
     frame = bytearray()
-    while len(frame) < FRAME_BYTES:
-        chunk = source.read(FRAME_BYTES - len(frame))
+    while len(frame) < frame_bytes:
+        chunk = source.read(frame_bytes - len(frame))
         if not chunk:
             raise EOFError("Incomplete playback frame")
         frame.extend(chunk)
@@ -223,6 +250,7 @@ def synthesize() -> None:
     sensitivity = os.getenv("AGENTTALK_TTS_SENSITIVITY", "general").strip().lower()
     provider = os.getenv("AGENTTALK_TTS_PROVIDER", "edge-tts").strip().lower()
     ffmpeg_bin = os.getenv("AGENTTALK_FFMPEG_BIN", "ffmpeg")
+    output_rate = parse_output_rate(os.getenv("AGENTTALK_OUTPUT_RATE"))
 
     if sensitivity in ("personal", "private"):
         model = os.getenv("AGENTTALK_PRIVATE_TTS_MODEL") or os.getenv("AGENTTALK_PIPER_MODEL")
@@ -264,7 +292,7 @@ def synthesize() -> None:
             "-ac",
             "1",
             "-ar",
-            str(RATE),
+            str(output_rate),
             "pipe:1",
         ],
         input=media,
