@@ -13,7 +13,7 @@ use crate::stt_router::SttRouter;
 use crate::voice::{DEFAULT_THRESHOLD, FRAME_BYTES, FRAME_SAMPLES, Frame, TurnToken};
 use serde::Deserialize;
 use std::io::ErrorKind;
-use std::net::TcpStream;
+use std::net::{TcpStream, ToSocketAddrs};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, TrySendError};
@@ -22,8 +22,9 @@ use std::time::{Duration, Instant};
 use tungstenite::client::IntoClientRequest;
 use tungstenite::http::header::{AUTHORIZATION, HeaderValue};
 use tungstenite::stream::MaybeTlsStream;
-use tungstenite::{Error as WsError, Message, WebSocket};
+use tungstenite::{Error as WsError, HandshakeError, Message, WebSocket};
 
+const WS_CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(20);
 const IDLE_POLL_SLEEP: Duration = Duration::from_millis(5);
 const MAX_MIC_DRAIN_PER_TICK: usize = 16;
@@ -102,15 +103,59 @@ fn connect_ws(
         req.headers_mut().insert(AUTHORIZATION, value);
     }
 
-    match tungstenite::connect(req) {
+    let uri = req.uri();
+    let host = uri
+        .host()
+        .ok_or_else(|| ConnectError::Transport("live WS URL missing host".into()))?;
+    let default_port = match uri.scheme_str() {
+        Some("wss") => 443,
+        _ => 80,
+    };
+    let port = uri.port_u16().unwrap_or(default_port);
+    let addrs: Vec<_> = (host, port)
+        .to_socket_addrs()
+        .map_err(|e| ConnectError::Transport(format!("live WS DNS lookup failed: {e}")))?
+        .collect();
+    if addrs.is_empty() {
+        return Err(ConnectError::Transport(
+            "live WS DNS lookup returned no addresses".into(),
+        ));
+    }
+
+    let mut last_err = None;
+    let mut tcp_stream = None;
+    for addr in addrs {
+        match TcpStream::connect_timeout(&addr, WS_CONNECT_TIMEOUT) {
+            Ok(s) => {
+                tcp_stream = Some(s);
+                break;
+            }
+            Err(e) => last_err = Some(e),
+        }
+    }
+    let stream = match tcp_stream {
+        Some(s) => s,
+        None => {
+            return Err(ConnectError::Transport(format!(
+                "live WS TCP connect failed: {}",
+                last_err
+                    .map(|e| e.to_string())
+                    .unwrap_or_else(|| "timed out".into())
+            )));
+        }
+    };
+    let _ = stream.set_read_timeout(Some(WS_CONNECT_TIMEOUT));
+    let _ = stream.set_write_timeout(Some(WS_CONNECT_TIMEOUT));
+
+    match tungstenite::client_tls_with_config(req, stream, None, None) {
         Ok((mut ws, _resp)) => {
             configure_socket_nonblocking(&mut ws);
             Ok(ws)
         }
-        Err(WsError::Http(resp)) if resp.status().as_u16() == 401 => {
+        Err(HandshakeError::Failure(WsError::Http(resp))) if resp.status().as_u16() == 401 => {
             Err(ConnectError::Unauthorized)
         }
-        Err(WsError::Http(resp)) => Err(ConnectError::Transport(format!(
+        Err(HandshakeError::Failure(WsError::Http(resp))) => Err(ConnectError::Transport(format!(
             "live WS upgrade rejected with HTTP {}",
             resp.status().as_u16()
         ))),
@@ -127,6 +172,8 @@ fn configure_socket_nonblocking(ws: &mut WebSocket<MaybeTlsStream<TcpStream>>) {
         _ => None,
     };
     if let Some(sock) = tcp {
+        let _ = sock.set_read_timeout(None);
+        let _ = sock.set_write_timeout(None);
         let _ = sock.set_nodelay(true);
         let _ = sock.set_nonblocking(true);
     }
@@ -569,7 +616,7 @@ pub fn run_live_session(args: LiveSessionArgs<'_>) -> LiveExit {
                                 return LiveExit::FallbackToLocal {
                                     reason,
                                     meta,
-                                    announce_fallback: true,
+                                    announce_fallback: received_ready,
                                 };
                             }
                         }

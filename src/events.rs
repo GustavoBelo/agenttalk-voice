@@ -190,6 +190,7 @@ pub fn spawn_control_reader<R: BufRead + Send + 'static>(
 pub struct Emitter {
     jsonl: bool,
     out: Arc<Mutex<Box<dyn Write + Send>>>,
+    last_state: Arc<Mutex<Option<String>>>,
 }
 
 impl Emitter {
@@ -201,10 +202,17 @@ impl Emitter {
         Self {
             jsonl: mode == "jsonl",
             out: Arc::new(Mutex::new(writer)),
+            last_state: Arc::new(Mutex::new(None)),
         }
     }
 
     pub fn state(&self, state: &str) {
+        if let Ok(mut last) = self.last_state.lock() {
+            if last.as_deref() == Some(state) {
+                return;
+            }
+            *last = Some(state.to_owned());
+        }
         self.emit(Event {
             kind: "state".into(),
             state: state.into(),
@@ -214,6 +222,9 @@ impl Emitter {
     }
 
     pub fn error(&self, message: &str) {
+        if let Ok(mut last) = self.last_state.lock() {
+            *last = None;
+        }
         let trimmed = message.trim();
         self.emit(Event {
             kind: "state".into(),
@@ -224,6 +235,9 @@ impl Emitter {
     }
 
     pub fn authorize(&self, auth_url: &str, message: &str) -> Result<(), String> {
+        if let Ok(mut last) = self.last_state.lock() {
+            *last = None;
+        }
         let trimmed_url = auth_url.trim();
         validate_https_only(trimmed_url)?;
         let trimmed_msg = message.trim();

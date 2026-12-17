@@ -165,8 +165,9 @@ def audio() -> None:
                     if command != b"P":
                         raise ValueError("Unknown audio command")
                     frame = read_frame(commands, out_frame_bytes)
-                    if len(pending) >= 1000:
-                        raise OSError("Playback queue is full")
+                    # Cap at 60 s (3000 frames) and drop oldest if overrun instead of crashing the adapter.
+                    if len(pending) >= 3000:
+                        pending.popleft()
                     pending.append(frame)
                     if not speaker.active:
                         speaker.start()
