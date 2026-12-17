@@ -65,9 +65,7 @@ impl TokenStore for SecretToolStore {
                 .write_all(&payload)
                 .map_err(|e| format!("secret-tool write: {e}"))?;
         }
-        let status = child
-            .wait()
-            .map_err(|e| format!("secret-tool wait: {e}"))?;
+        let status = child.wait().map_err(|e| format!("secret-tool wait: {e}"))?;
         if !status.success() {
             return Err(format!("secret-tool store failed ({status})"));
         }

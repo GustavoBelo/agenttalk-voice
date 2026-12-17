@@ -2,13 +2,13 @@ use agenttalk_voice::config::Config;
 use agenttalk_voice::events::Emitter;
 use agenttalk_voice::gateway::{self, TokenStore};
 use agenttalk_voice::keyring::SecretToolStore;
-use agenttalk_voice::session::{run_session, SessionError};
+use agenttalk_voice::session::{SessionError, run_session};
 use signal_hook::consts::signal::{SIGHUP, SIGINT, SIGTERM};
 use signal_hook::flag;
 use std::env;
 use std::process;
-use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 

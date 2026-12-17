@@ -2,9 +2,9 @@ use crate::config::Config;
 use crate::voice::{FRAME_BYTES, FRAME_SAMPLES, Frame, Playback, TurnToken};
 use std::io::{self, Read, Write};
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
@@ -30,8 +30,7 @@ impl Synthesizer for AdapterSynthesizer {
         }
         let sensitivity = if personal { "personal" } else { "general" };
         if personal {
-            if !self.cfg.tts.private_provider.is_empty()
-                && self.cfg.tts.private_provider != "piper"
+            if !self.cfg.tts.private_provider.is_empty() && self.cfg.tts.private_provider != "piper"
             {
                 return Err(format!(
                     "refusing to synthesize personal content with provider {:?}",
@@ -149,7 +148,10 @@ impl AudioIO {
             cmd.env("AGENTTALK_SPEAKER_GUARD", "1");
         }
         if cfg.audio.echo_decay_ms > 0 {
-            cmd.env("AGENTTALK_ECHO_DECAY_MS", cfg.audio.echo_decay_ms.to_string());
+            cmd.env(
+                "AGENTTALK_ECHO_DECAY_MS",
+                cfg.audio.echo_decay_ms.to_string(),
+            );
         }
 
         let mut child = cmd
@@ -361,10 +363,22 @@ mod tests {
         let mut f3 = [0i16; FRAME_SAMPLES];
         f3[0] = 3;
 
-        tx.send(Playback { turn: old.clone(), audio: f1 }).unwrap();
+        tx.send(Playback {
+            turn: old.clone(),
+            audio: f1,
+        })
+        .unwrap();
         old.cancel();
-        tx.send(Playback { turn: old, audio: f2 }).unwrap();
-        tx.send(Playback { turn: next, audio: f3 }).unwrap();
+        tx.send(Playback {
+            turn: old,
+            audio: f2,
+        })
+        .unwrap();
+        tx.send(Playback {
+            turn: next,
+            audio: f3,
+        })
+        .unwrap();
         drop(tx);
 
         let mut buf = Vec::new();

@@ -1,21 +1,26 @@
-use crate::audio::{capture, play_device, AdapterSynthesizer, AudioIO, MockSynthesizer, Synthesizer};
+use crate::audio::{
+    AdapterSynthesizer, AudioIO, MockSynthesizer, Synthesizer, capture, play_device,
+};
 use crate::config::Config;
 use crate::events::{
     Emitter, STATE_CLOSING, STATE_LISTENING, STATE_PROCESSING, STATE_SPEAKING, STATE_STARTING,
 };
 use crate::gateway::{Client, GatewayError, TurnRequest};
 use crate::recognizer::{MockRecognizer, Transcriber, WhisperRecognizer};
-use crate::voice::{self, Frame, TurnToken, FRAME_BYTES, FRAME_SAMPLES};
+use crate::voice::{self, FRAME_BYTES, FRAME_SAMPLES, Frame, TurnToken};
 use std::env;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
 
 #[derive(Debug)]
 pub enum SessionError {
-    Auth { message: String, authorize_url: String },
+    Auth {
+        message: String,
+        authorize_url: String,
+    },
     Message(String),
 }
 

@@ -3,9 +3,9 @@
 //!
 //! Ported from the shared voice engine in TECHO5 Dot / emily-home (MIT License).
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TrySendError};
-use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
@@ -264,13 +264,15 @@ mod tests {
         let (mic_tx, mic_rx) = mpsc::channel();
         let (spk_tx, spk_rx) = mpsc::sync_channel(8);
 
-        let reply = Arc::new(|turn: TurnToken, audio: Vec<Frame>, play: &dyn Fn(Frame) -> Result<(), ()>| {
-            let _ = play(audio[0]);
-            while !turn.is_cancelled() {
-                thread::sleep(Duration::from_millis(2));
-            }
-            assert!(play(audio[0]).is_err(), "late playback accepted");
-        });
+        let reply = Arc::new(
+            |turn: TurnToken, audio: Vec<Frame>, play: &dyn Fn(Frame) -> Result<(), ()>| {
+                let _ = play(audio[0]);
+                while !turn.is_cancelled() {
+                    thread::sleep(Duration::from_millis(2));
+                }
+                assert!(play(audio[0]).is_err(), "late playback accepted");
+            },
+        );
 
         let stop_bg = Arc::clone(&stop);
         let engine = thread::spawn(move || run(stop_bg, 0, mic_rx, reply, spk_tx));
@@ -285,7 +287,9 @@ mod tests {
             for _ in 0..25 {
                 mic_tx.send(silence).unwrap();
             }
-            let p = spk_rx.recv_timeout(Duration::from_secs(2)).expect("stalled playback");
+            let p = spk_rx
+                .recv_timeout(Duration::from_secs(2))
+                .expect("stalled playback");
             assert_eq!(p.audio, tone);
             assert!(!p.turn.is_cancelled());
             if let Some(prev) = previous {
@@ -296,6 +300,9 @@ mod tests {
 
         drop(mic_tx);
         engine.join().unwrap();
-        assert!(previous.unwrap().is_cancelled(), "playback survived shutdown");
+        assert!(
+            previous.unwrap().is_cancelled(),
+            "playback survived shutdown"
+        );
     }
 }

@@ -278,14 +278,26 @@ impl Config {
         set("AGENTTALK_EVENTS", &mut self.events);
         set("AGENTTALK_GATEWAY_URL", &mut self.gateway.url);
         set("AGENTTALK_GATEWAY_PROTOCOL", &mut self.gateway.protocol);
-        set("AGENTTALK_GATEWAY_SESSIONS_PATH", &mut self.gateway.sessions_path);
-        set("AGENTTALK_GATEWAY_REFRESH_PATH", &mut self.gateway.refresh_path);
+        set(
+            "AGENTTALK_GATEWAY_SESSIONS_PATH",
+            &mut self.gateway.sessions_path,
+        );
+        set(
+            "AGENTTALK_GATEWAY_REFRESH_PATH",
+            &mut self.gateway.refresh_path,
+        );
         set("AGENTTALK_GATEWAY_TOOL", &mut self.gateway.tool_name);
         set("AGENTTALK_CHANNEL", &mut self.gateway.channel);
         set("AGENTTALK_SESSION_ID", &mut self.gateway.session_id);
         set("AGENTTALK_AUTH_MODE", &mut self.gateway.auth.mode);
-        set("AGENTTALK_TOKEN_ENDPOINT", &mut self.gateway.auth.token_endpoint);
-        set("AGENTTALK_AUTHORIZE_URL", &mut self.gateway.auth.authorize_url);
+        set(
+            "AGENTTALK_TOKEN_ENDPOINT",
+            &mut self.gateway.auth.token_endpoint,
+        );
+        set(
+            "AGENTTALK_AUTHORIZE_URL",
+            &mut self.gateway.auth.authorize_url,
+        );
         set("AGENTTALK_CLIENT_ID", &mut self.gateway.auth.client_id);
 
         if get_env("AGENTTALK_SESSION_RESUME").as_deref() == Some("1") {
@@ -318,7 +330,10 @@ impl Config {
         set("AGENTTALK_TTS_PROVIDER", &mut self.tts.provider);
         set("AGENTTALK_TTS_VOICE", &mut self.tts.voice);
         set("AGENTTALK_PIPER_MODEL", &mut self.tts.piper_model);
-        set("AGENTTALK_PRIVATE_TTS_MODEL", &mut self.tts.private_piper_model);
+        set(
+            "AGENTTALK_PRIVATE_TTS_MODEL",
+            &mut self.tts.private_piper_model,
+        );
         set("AGENTTALK_EDGE_TTS_BIN", &mut self.tts.edge_tts_bin);
         set("AGENTTALK_FFMPEG_BIN", &mut self.tts.ffmpeg_bin);
 
@@ -329,12 +344,18 @@ impl Config {
     pub fn validate(&self) -> Result<(), String> {
         match self.events.as_str() {
             "text" | "jsonl" => {}
-            other => return Err(format!("unsupported events mode {other:?} (want text or jsonl)")),
+            other => {
+                return Err(format!(
+                    "unsupported events mode {other:?} (want text or jsonl)"
+                ));
+            }
         }
 
         match self.gateway.protocol.as_str() {
-            "http" | "mcp" => validate_endpoint_url(&self.gateway.url, self.gateway.allow_insecure_loopback)
-                .map_err(|e| format!("gateway.url: {e}"))?,
+            "http" | "mcp" => {
+                validate_endpoint_url(&self.gateway.url, self.gateway.allow_insecure_loopback)
+                    .map_err(|e| format!("gateway.url: {e}"))?
+            }
             "mock" => {}
             other => {
                 return Err(format!(
@@ -353,8 +374,11 @@ impl Config {
         }
 
         if !self.gateway.auth.token_endpoint.is_empty() {
-            validate_endpoint_url(&self.gateway.auth.token_endpoint, self.gateway.allow_insecure_loopback)
-                .map_err(|e| format!("gateway.auth.token_endpoint: {e}"))?;
+            validate_endpoint_url(
+                &self.gateway.auth.token_endpoint,
+                self.gateway.allow_insecure_loopback,
+            )
+            .map_err(|e| format!("gateway.auth.token_endpoint: {e}"))?;
         }
         if !self.gateway.auth.authorize_url.is_empty() {
             validate_https_only(&self.gateway.auth.authorize_url)
@@ -363,7 +387,11 @@ impl Config {
 
         match self.audio.backend.as_str() {
             "adapter" | "mock" => {}
-            other => return Err(format!("unsupported audio.backend {other:?} (want adapter or mock)")),
+            other => {
+                return Err(format!(
+                    "unsupported audio.backend {other:?} (want adapter or mock)"
+                ));
+            }
         }
         match self.stt.provider.as_str() {
             "faster-whisper" | "mock" => {}
@@ -478,10 +506,8 @@ mod tests {
     }
 
     fn temp_dir(name: &str) -> PathBuf {
-        let dir = env::temp_dir().join(format!(
-            "agenttalk-voice-cfg-{name}-{}",
-            std::process::id()
-        ));
+        let dir =
+            env::temp_dir().join(format!("agenttalk-voice-cfg-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir

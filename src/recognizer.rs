@@ -102,10 +102,7 @@ pub struct MockRecognizer {
 impl MockRecognizer {
     pub fn new(utterances: Vec<String>) -> Self {
         let utterances = if utterances.is_empty() {
-            vec![
-                "Olá AgentTalk".into(),
-                "Qual é a minha agenda hoje?".into(),
-            ]
+            vec!["Olá AgentTalk".into(), "Qual é a minha agenda hoje?".into()]
         } else {
             utterances
         };

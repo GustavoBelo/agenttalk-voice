@@ -366,36 +366,63 @@ impl HttpClient {
         Ok(guard.access_token.clone())
     }
 
-    fn create_session(&self, desired_id: &str, token: &str) -> Result<SessionInfo, (u16, GatewayError)> {
+    fn create_session(
+        &self,
+        desired_id: &str,
+        token: &str,
+    ) -> Result<SessionInfo, (u16, GatewayError)> {
         let endpoint = join_endpoint(&self.cfg.url, &self.cfg.sessions_path);
         let mut body = serde_json::Map::new();
-        body.insert("channel".into(), serde_json::Value::String(self.cfg.channel.clone()));
+        body.insert(
+            "channel".into(),
+            serde_json::Value::String(self.cfg.channel.clone()),
+        );
         if !desired_id.is_empty() {
-            body.insert("session_id".into(), serde_json::Value::String(desired_id.to_owned()));
+            body.insert(
+                "session_id".into(),
+                serde_json::Value::String(desired_id.to_owned()),
+            );
         }
         if self.cfg.resume {
             body.insert("resume".into(), serde_json::Value::Bool(true));
         }
 
-        let mut req = self.agent.post(&endpoint).header("Accept", "application/json");
+        let mut req = self
+            .agent
+            .post(&endpoint)
+            .header("Accept", "application/json");
         if !token.is_empty() {
             req = req.header("Authorization", &format!("Bearer {token}"));
         }
         let resp = req
             .send_json(serde_json::Value::Object(body))
-            .map_err(|e| (0, GatewayError::Transport(format!("create session failed: {e}"))))?;
+            .map_err(|e| {
+                (
+                    0,
+                    GatewayError::Transport(format!("create session failed: {e}")),
+                )
+            })?;
 
         let status = resp.status().as_u16();
-        let raw = resp
-            .into_body()
-            .read_to_string()
-            .map_err(|e| (status, GatewayError::Transport(format!("read session response: {e}"))))?;
+        let raw = resp.into_body().read_to_string().map_err(|e| {
+            (
+                status,
+                GatewayError::Transport(format!("read session response: {e}")),
+            )
+        })?;
 
         if !(200..300).contains(&status) {
-            return Err((status, parse_api_error(status, &raw, &self.cfg.auth.authorize_url)));
+            return Err((
+                status,
+                parse_api_error(status, &raw, &self.cfg.auth.authorize_url),
+            ));
         }
-        let info: SessionInfo = serde_json::from_str(&raw)
-            .map_err(|e| (status, GatewayError::Transport(format!("parse session response: {e}"))))?;
+        let info: SessionInfo = serde_json::from_str(&raw).map_err(|e| {
+            (
+                status,
+                GatewayError::Transport(format!("parse session response: {e}")),
+            )
+        })?;
         if info.session_id.trim().is_empty() {
             return Err((
                 status,
@@ -412,18 +439,31 @@ impl HttpClient {
         self.do_http_turn(req, token)
     }
 
-    fn do_http_turn(&self, req: &TurnRequest, token: &str) -> Result<TurnResponse, (u16, GatewayError)> {
+    fn do_http_turn(
+        &self,
+        req: &TurnRequest,
+        token: &str,
+    ) -> Result<TurnResponse, (u16, GatewayError)> {
         let base_sessions = self.cfg.sessions_path.trim_end_matches('/');
-        let path = format!("{base_sessions}/{}/turns", encode_path_segment(&req.session_id));
+        let path = format!(
+            "{base_sessions}/{}/turns",
+            encode_path_segment(&req.session_id)
+        );
         let endpoint = join_endpoint(&self.cfg.url, &path);
 
-        let mut http_req = self.agent.post(&endpoint).header("Accept", "application/json");
+        let mut http_req = self
+            .agent
+            .post(&endpoint)
+            .header("Accept", "application/json");
         if !token.is_empty() {
             http_req = http_req.header("Authorization", &format!("Bearer {token}"));
         }
-        let resp = http_req
-            .send_json(req)
-            .map_err(|e| (0, GatewayError::Transport(format!("gateway request failed: {e}"))))?;
+        let resp = http_req.send_json(req).map_err(|e| {
+            (
+                0,
+                GatewayError::Transport(format!("gateway request failed: {e}")),
+            )
+        })?;
 
         let status = resp.status().as_u16();
         let sensitivity_hdr = resp
@@ -433,17 +473,26 @@ impl HttpClient {
             .unwrap_or("")
             .trim()
             .to_ascii_lowercase();
-        let raw = resp
-            .into_body()
-            .read_to_string()
-            .map_err(|e| (status, GatewayError::Transport(format!("read gateway response: {e}"))))?;
+        let raw = resp.into_body().read_to_string().map_err(|e| {
+            (
+                status,
+                GatewayError::Transport(format!("read gateway response: {e}")),
+            )
+        })?;
 
         if !(200..300).contains(&status) {
-            return Err((status, parse_api_error(status, &raw, &self.cfg.auth.authorize_url)));
+            return Err((
+                status,
+                parse_api_error(status, &raw, &self.cfg.auth.authorize_url),
+            ));
         }
 
-        let mut parsed: TurnResponse = serde_json::from_str(&raw)
-            .map_err(|e| (status, GatewayError::Transport(format!("parse gateway response: {e}"))))?;
+        let mut parsed: TurnResponse = serde_json::from_str(&raw).map_err(|e| {
+            (
+                status,
+                GatewayError::Transport(format!("parse gateway response: {e}")),
+            )
+        })?;
         if matches!(sensitivity_hdr.as_str(), "personal" | "private") {
             parsed.private = true;
             parsed.sensitivity = "personal".into();
@@ -458,7 +507,11 @@ impl HttpClient {
         Ok(parsed)
     }
 
-    fn do_mcp_turn(&self, req: &TurnRequest, token: &str) -> Result<TurnResponse, (u16, GatewayError)> {
+    fn do_mcp_turn(
+        &self,
+        req: &TurnRequest,
+        token: &str,
+    ) -> Result<TurnResponse, (u16, GatewayError)> {
         let tool = if self.cfg.tool_name.is_empty() {
             "ask_agent"
         } else {
@@ -478,16 +531,22 @@ impl HttpClient {
             }
         });
 
-        let mut http_req = self.agent.post(&self.cfg.url).header("Accept", "application/json");
+        let mut http_req = self
+            .agent
+            .post(&self.cfg.url)
+            .header("Accept", "application/json");
         if !token.is_empty() {
             http_req = http_req.header("Authorization", &format!("Bearer {token}"));
         }
         if !req.session_id.is_empty() {
             http_req = http_req.header("Mcp-Session-Id", &req.session_id);
         }
-        let resp = http_req
-            .send_json(payload)
-            .map_err(|e| (0, GatewayError::Transport(format!("mcp gateway request failed: {e}"))))?;
+        let resp = http_req.send_json(payload).map_err(|e| {
+            (
+                0,
+                GatewayError::Transport(format!("mcp gateway request failed: {e}")),
+            )
+        })?;
 
         let status = resp.status().as_u16();
         let mcp_session_id = resp
@@ -503,13 +562,18 @@ impl HttpClient {
             .unwrap_or("")
             .trim()
             .to_ascii_lowercase();
-        let raw = resp
-            .into_body()
-            .read_to_string()
-            .map_err(|e| (status, GatewayError::Transport(format!("read mcp response: {e}"))))?;
+        let raw = resp.into_body().read_to_string().map_err(|e| {
+            (
+                status,
+                GatewayError::Transport(format!("read mcp response: {e}")),
+            )
+        })?;
 
         if !(200..300).contains(&status) {
-            return Err((status, parse_api_error(status, &raw, &self.cfg.auth.authorize_url)));
+            return Err((
+                status,
+                parse_api_error(status, &raw, &self.cfg.auth.authorize_url),
+            ));
         }
 
         #[derive(Deserialize)]
@@ -546,10 +610,17 @@ impl HttpClient {
             error: Option<RpcError>,
         }
 
-        let rpc: RpcResp = serde_json::from_str(&raw)
-            .map_err(|e| (status, GatewayError::Transport(format!("parse mcp response: {e}"))))?;
+        let rpc: RpcResp = serde_json::from_str(&raw).map_err(|e| {
+            (
+                status,
+                GatewayError::Transport(format!("parse mcp response: {e}")),
+            )
+        })?;
         if let Some(err) = rpc.error {
-            return Err((status, GatewayError::Transport(format!("mcp error: {}", err.message))));
+            return Err((
+                status,
+                GatewayError::Transport(format!("mcp error: {}", err.message)),
+            ));
         }
         if rpc.result.is_error {
             return Err((
@@ -725,7 +796,10 @@ impl Client for HttpClient {
         let path = format!("{base_sessions}/{}/interrupt", encode_path_segment(&sid));
         let endpoint = join_endpoint(&self.cfg.url, &path);
 
-        let mut http_req = self.agent.post(&endpoint).header("Accept", "application/json");
+        let mut http_req = self
+            .agent
+            .post(&endpoint)
+            .header("Accept", "application/json");
         if !token.is_empty() {
             http_req = http_req.header("Authorization", &format!("Bearer {token}"));
         }
@@ -924,7 +998,12 @@ mod tests {
 
     fn spawn_http_server<F>(handler: F) -> (String, thread::JoinHandle<()>)
     where
-        F: Fn(&str, &str, &[(String, String)], &str) -> (u16, Vec<(&'static str, &'static str)>, String)
+        F: Fn(
+                &str,
+                &str,
+                &[(String, String)],
+                &str,
+            ) -> (u16, Vec<(&'static str, &'static str)>, String)
             + Send
             + Sync
             + 'static,
@@ -948,7 +1027,10 @@ mod tests {
                     let mut content_len = 0usize;
                     loop {
                         let mut line = String::new();
-                        if reader.read_line(&mut line).unwrap_or(0) == 0 || line == "\r\n" || line == "\n" {
+                        if reader.read_line(&mut line).unwrap_or(0) == 0
+                            || line == "\r\n"
+                            || line == "\n"
+                        {
                             break;
                         }
                         if let Some((k, v)) = line.split_once(':') {
@@ -1013,7 +1095,11 @@ mod tests {
             match (method, path) {
                 ("POST", "/v1/sessions/refresh") => {
                     if !body.contains("rt-initial") {
-                        return (401, vec![], r#"{"error":{"code":"unauthorized","message":"bad refresh"}}"#.into());
+                        return (
+                            401,
+                            vec![],
+                            r#"{"error":{"code":"unauthorized","message":"bad refresh"}}"#.into(),
+                        );
                     }
                     r_ref.fetch_add(1, Ordering::SeqCst);
                     (
@@ -1024,7 +1110,11 @@ mod tests {
                 }
                 ("POST", "/v1/sessions") => {
                     if auth != "Bearer fresh-token" {
-                        return (401, vec![], r#"{"error":{"code":"unauthorized","message":"expired"}}"#.into());
+                        return (
+                            401,
+                            vec![],
+                            r#"{"error":{"code":"unauthorized","message":"expired"}}"#.into(),
+                        );
                     }
                     (
                         201,
@@ -1034,7 +1124,11 @@ mod tests {
                 }
                 ("POST", "/v1/sessions/sess-42/turns") => {
                     if auth != "Bearer fresh-token" {
-                        return (401, vec![], r#"{"error":{"code":"unauthorized","message":"expired"}}"#.into());
+                        return (
+                            401,
+                            vec![],
+                            r#"{"error":{"code":"unauthorized","message":"expired"}}"#.into(),
+                        );
                     }
                     (
                         200,
@@ -1044,13 +1138,25 @@ mod tests {
                 }
                 ("POST", "/v1/sessions/sess-42/interrupt") => {
                     i_ref.fetch_add(1, Ordering::SeqCst);
-                    (200, vec![], r#"{"session_id":"sess-42","turn_id":"turn-1","interrupted":true}"#.into())
+                    (
+                        200,
+                        vec![],
+                        r#"{"session_id":"sess-42","turn_id":"turn-1","interrupted":true}"#.into(),
+                    )
                 }
                 ("DELETE", "/v1/sessions/sess-42") => {
                     c_ref.fetch_add(1, Ordering::SeqCst);
-                    (200, vec![], r#"{"session_id":"sess-42","status":"closed"}"#.into())
+                    (
+                        200,
+                        vec![],
+                        r#"{"session_id":"sess-42","status":"closed"}"#.into(),
+                    )
                 }
-                _ => (404, vec![], r#"{"error":{"code":"not_found","message":"unknown"}}"#.into()),
+                _ => (
+                    404,
+                    vec![],
+                    r#"{"error":{"code":"not_found","message":"unknown"}}"#.into(),
+                ),
             }
         });
 
@@ -1094,7 +1200,8 @@ mod tests {
 
     #[test]
     fn test_403_permission_denied() {
-        let (base_url, _srv) = spawn_http_server(|method, path, _, _| match (method, path) {
+        let (base_url, _srv) = spawn_http_server(|method, path, _, _| {
+            match (method, path) {
             ("POST", "/v1/sessions") => (201, vec![], r#"{"session_id":"sess-1","channel":"voice"}"#.into()),
             ("POST", "/v1/sessions/sess-1/turns") => (
                 403,
@@ -1102,6 +1209,7 @@ mod tests {
                 r#"{"error":{"code":"permission_denied","message":"Missing scope","required_scope":"personal:read"}}"#.into(),
             ),
             _ => (404, vec![], "{}".into()),
+        }
         });
 
         let store = Arc::new(MemoryStore(Mutex::new(Some(Grant {
