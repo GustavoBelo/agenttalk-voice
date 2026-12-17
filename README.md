@@ -77,8 +77,9 @@ resolved in order from:
 
 Key options:
 
+- **Voice engines & live WS**: `--voice-mode` (`auto` | `live` | `local-cascade`), `--engine` (`auto` | `gemini-live` | `gpt-live-subscription` | `local-cascade`), `--output-rate` (`16000` | `24000`)
 - **Devices**: `--device`, `--input-device`, `--output-device`, `--threshold`, `--speaker-guard`
-- **STT model**: `--whisper-model` (default `large-v3`), `--language` (default `pt`)
+- **STT & routing**: `--stt-provider` (`faster-whisper` | `router` | `mock`), `--stt-location` (`auto` | `this-device` | `omarchy` | `mac`), `--stt-prompt`, `--whisper-model` (default `large-v3`), `--language` (default `pt`)
 - **TTS & local Piper privacy**:
   - `--tts-provider` (`edge-tts` | `piper` | `mock`), `--tts-voice` (default `pt-BR-FranciscaNeural`)
   - `--piper-model` (optional local Piper `.onnx` for general replies)
@@ -93,12 +94,17 @@ Key options:
 - Launched as `agenttalk-voice --events jsonl` (human-readable `text` by default).
 - Emits canonical JSONL state events on `stdout`:
   `starting`, `listening`, `processing`, `speaking`, `authorize` (with HTTPS `url`), `error` (with `message`), `closing`.
+- Emits backward-compatible `{"type":"meta", ...}` events with active `engine`, Gemini credit fields, `fallback_reason`, and STT routing (`stt_location`, `stt_worker`, `stt_latency_ms`).
+- Accepts optional JSONL control commands on `stdin`:
+  `{"type":"cmd","action":"set_stt_location","value":"auto|this-device|omarchy|mac"}` and
+  `{"type":"cmd","action":"set_engine","value":"auto|gemini-live|gpt-live-subscription|local-cascade"}`.
 - Handles `SIGTERM`, `SIGINT`, and `SIGHUP` cleanly: flushes playback, closes the gateway session, emits `{"type":"state","state":"closing"}`, and exits `0`.
 - Inherits `PULSE_PROP` for desktop audio ducking.
 
 ### Remote Gateway (`agenttalk-voice` <-> `agenttalk-gateway` v1)
 
 - `POST /v1/sessions` — create or resume a channel-isolated session.
+- `GET /v1/sessions/{session_id}/live?engine=<pref>&output_rate=<16000|24000>` — full-duplex WebSocket streaming 16 kHz PCM16LE uplink and 24 kHz/16 kHz PCM16LE downlink with automatic fallback to `local-cascade` on `engine.fallback` or disconnect.
 - `POST /v1/sessions/{session_id}/turns` — send a transcribed turn; receives `{turn_id, session_id, status, text, sensitivity: "general"|"personal"}`.
 - `POST /v1/sessions/{session_id}/interrupt` — notify barge-in (`501` treated as graceful no-op).
 - `DELETE /v1/sessions/{session_id}` — close session on exit.

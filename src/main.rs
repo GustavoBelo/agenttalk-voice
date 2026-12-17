@@ -1,11 +1,12 @@
 use agenttalk_voice::config::Config;
-use agenttalk_voice::events::Emitter;
+use agenttalk_voice::events::{Emitter, spawn_control_reader};
 use agenttalk_voice::gateway::{self, TokenStore};
 use agenttalk_voice::keyring::SecretToolStore;
-use agenttalk_voice::session::{SessionError, run_session};
+use agenttalk_voice::session::{SessionError, run_session_with_control};
 use signal_hook::consts::signal::{SIGHUP, SIGINT, SIGTERM};
 use signal_hook::flag;
 use std::env;
+use std::io::{self, BufReader};
 use std::process;
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
@@ -218,7 +219,9 @@ fn main() {
         }
     };
 
-    if let Err(err) = run_session(stop, cfg, gw, emitter.clone()) {
+    let control_rx = spawn_control_reader(BufReader::new(io::stdin()));
+
+    if let Err(err) = run_session_with_control(stop, cfg, gw, emitter.clone(), Some(control_rx)) {
         match err {
             SessionError::Auth {
                 message,

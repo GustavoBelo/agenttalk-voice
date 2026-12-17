@@ -3,6 +3,7 @@ pub mod config;
 pub mod events;
 pub mod gateway;
 pub mod keyring;
+pub mod live_client;
 pub mod recognizer;
 pub mod session;
 pub mod stt_router;

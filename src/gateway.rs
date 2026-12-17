@@ -141,6 +141,21 @@ pub trait Client: Send + Sync {
     fn send_turn(&self, req: TurnRequest) -> Result<TurnResponse, GatewayError>;
     fn interrupt(&self, turn_id: &str, reason: &str) -> Result<(), GatewayError>;
     fn close_session(&self) -> Result<(), GatewayError>;
+
+    /// Returns the active bearer token for authenticated WebSocket handshakes, if any.
+    fn auth_token(&self) -> Result<Option<String>, GatewayError> {
+        Ok(None)
+    }
+
+    /// Rotates a rejected bearer token once (used on HTTP 401 during WS upgrade).
+    fn renew_auth_token(&self, _rejected_token: &str) -> Result<Option<String>, GatewayError> {
+        Ok(None)
+    }
+
+    /// Returns the HTTP gateway base URL when live WebSocket transport is supported.
+    fn live_base_url(&self) -> Option<String> {
+        None
+    }
 }
 
 pub fn new_client(
@@ -842,6 +857,27 @@ impl Client for HttpClient {
         let _ = http_req.call();
         Ok(())
     }
+
+    fn auth_token(&self) -> Result<Option<String>, GatewayError> {
+        if self.cfg.auth.mode == "none" {
+            return Ok(None);
+        }
+        let tok = self.current_token()?;
+        Ok((!tok.is_empty()).then_some(tok))
+    }
+
+    fn renew_auth_token(&self, rejected_token: &str) -> Result<Option<String>, GatewayError> {
+        if self.cfg.auth.mode == "none" {
+            return Ok(None);
+        }
+        let tok = self.renew(rejected_token)?;
+        Ok((!tok.is_empty()).then_some(tok))
+    }
+
+    fn live_base_url(&self) -> Option<String> {
+        (self.cfg.protocol == "http" && !self.cfg.url.trim().is_empty())
+            .then(|| self.cfg.url.clone())
+    }
 }
 
 fn parse_api_error(status: u16, body: &str, authorize_url: &str) -> GatewayError {
@@ -899,7 +935,7 @@ fn join_endpoint(base: &str, path: &str) -> String {
     format!("{clean_base}/{clean_path}")
 }
 
-fn encode_path_segment(seg: &str) -> String {
+pub(crate) fn encode_path_segment(seg: &str) -> String {
     let mut out = String::with_capacity(seg.len());
     for b in seg.bytes() {
         if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {

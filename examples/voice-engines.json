@@ -1,0 +1,60 @@
+{
+  "events": "jsonl",
+  "voice": {
+    "mode": "auto",
+    "engine_preference": "auto",
+    "live_ws_path": "/v1/sessions/{session_id}/live",
+    "output_sample_rate": 24000
+  },
+  "gateway": {
+    "url": "https://gateway.example.ts.net:8787",
+    "protocol": "http",
+    "channel": "voice-desktop",
+    "allow_insecure_loopback": false,
+    "auth": {
+      "mode": "bearer",
+      "token_env": "AGENTTALK_TOKEN_VOICE"
+    }
+  },
+  "audio": {
+    "backend": "adapter",
+    "speaker_guard": false,
+    "threshold": 600
+  },
+  "stt": {
+    "provider": "router",
+    "location": "auto",
+    "fallback_on_error": true,
+    "health_interval_secs": 30,
+    "language": "pt",
+    "prompt": "",
+    "model": "large-v3",
+    "workers": {
+      "this-device": {
+        "kind": "whisper-http",
+        "url": "http://127.0.0.1:8881/inference",
+        "health_url": "http://127.0.0.1:8881/health",
+        "expected_latency_ms": 270,
+        "allow_insecure_loopback": true
+      },
+      "omarchy": {
+        "kind": "whisper-http",
+        "url": "https://omarchy.example.ts.net:8881/inference",
+        "health_url": "https://omarchy.example.ts.net:8881/health",
+        "expected_latency_ms": 300
+      },
+      "mac": {
+        "kind": "whisper-http",
+        "url": "https://mac.example.ts.net:8882/inference",
+        "health_url": "https://mac.example.ts.net:8882/health",
+        "expected_latency_ms": 2200
+      }
+    }
+  },
+  "tts": {
+    "provider": "edge-tts",
+    "voice": "pt-BR-AntonioNeural",
+    "private_provider": "piper",
+    "private_piper_model": "/path/to/local-piper-voice.onnx"
+  }
+}
