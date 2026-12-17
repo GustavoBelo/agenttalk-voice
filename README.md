@@ -1,13 +1,22 @@
 # agenttalk-voice
 
-Embeddable terminal voice client for AgentTalk, written in Rust for deterministic
-low-jitter audio framing and memory safety. Handles full-duplex audio capture
-and playback, local speech-to-text (`faster-whisper`), dual-lane text-to-speech
-(local **Piper** enforced for personal/private replies), barge-in interruption,
-and gateway session renewal.
+Full-duplex Rust voice client for [AgentTalk](https://github.com/GustavoBelo/agenttalk-gateway),
+built for low-jitter audio framing and memory safety. Connects to
+`agenttalk-gateway` over a 24 kHz live WebSocket (Gemini Live / GPT-Live) and
+falls back cleanly to a local STT + TTS cascade with distributed Whisper routing
+(`auto`, `this-device`, `omarchy`, `mac`), local **Piper** privacy for personal
+replies, and instant barge-in interruption.
 
 The exact same `agenttalk-voice` binary runs interactively in a terminal and
-under desktop overlays such as `agenttalk-omarchy` (`--events jsonl`).
+under desktop overlays such as [agenttalk-omarchy](https://github.com/GustavoBelo/agenttalk-omarchy) (`--events jsonl`),
+accepting live `stdin` control commands (`set_engine`, `set_stt_location`)
+without restarting the session.
+
+## AgentTalk Ecosystem
+
+- [agenttalk-gateway](https://github.com/GustavoBelo/agenttalk-gateway): authenticated multi-engine voice/text gateway with Vertex/AI Studio/Codex spend and quota guards.
+- **agenttalk-voice** (this repo): full-duplex Rust audio client, live WS runtime, distributed `SttRouter`, and local Piper privacy lane.
+- [agenttalk-omarchy](https://github.com/GustavoBelo/agenttalk-omarchy): Wayland/Hyprland floating orb overlay for Omarchy.
 
 ## Build & Local Installation
 
@@ -103,11 +112,11 @@ Key options:
 
 ### Remote Gateway (`agenttalk-voice` <-> `agenttalk-gateway` v1)
 
-- `POST /v1/sessions` — create or resume a channel-isolated session.
-- `GET /v1/sessions/{session_id}/live?engine=<pref>&output_rate=<16000|24000>` — full-duplex WebSocket streaming 16 kHz PCM16LE uplink and 24 kHz/16 kHz PCM16LE downlink with automatic fallback to `local-cascade` on `engine.fallback` or disconnect.
-- `POST /v1/sessions/{session_id}/turns` — send a transcribed turn; receives `{turn_id, session_id, status, text, sensitivity: "general"|"personal"}`.
-- `POST /v1/sessions/{session_id}/interrupt` — notify barge-in (`501` treated as graceful no-op).
-- `DELETE /v1/sessions/{session_id}` — close session on exit.
+- `POST /v1/sessions`: create or resume a channel-isolated session.
+- `GET /v1/sessions/{session_id}/live?engine=<pref>&output_rate=<16000|24000>`: full-duplex WebSocket streaming 16 kHz PCM16LE uplink and 24 kHz/16 kHz PCM16LE downlink with automatic fallback to `local-cascade` on `engine.fallback` or disconnect.
+- `POST /v1/sessions/{session_id}/turns`: send a transcribed turn; receives `{turn_id, session_id, status, text, sensitivity: "general"|"personal"}`.
+- `POST /v1/sessions/{session_id}/interrupt`: notify barge-in (`501` treated as graceful no-op).
+- `DELETE /v1/sessions/{session_id}`: close session on exit.
 - Session renewal: on `401 Unauthorized`, rotates the bearer token once via `POST /v1/sessions/refresh` (or configured OAuth2 `token_endpoint`) and retries; on `404`, recreates the session once.
 
 ## License & Attribution
