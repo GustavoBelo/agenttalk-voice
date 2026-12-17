@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::env;
 use std::fs;
+use std::net::Ipv4Addr;
 use std::path::PathBuf;
 
 /// Runtime configuration for `agenttalk-voice`.
@@ -30,6 +32,7 @@ pub struct GatewayConfig {
     pub resume: bool,
     pub timeout_ms: u64,
     pub allow_insecure_loopback: bool,
+    pub allow_insecure_tailnet: bool,
     pub auth: AuthConfig,
 }
 
@@ -62,13 +65,29 @@ pub struct AudioConfig {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SttConfig {
-    pub provider: String, // "faster-whisper", "mock"
+    pub provider: String, // "faster-whisper", "router", "mock"
+    pub location: String, // "auto", "this-device", "omarchy", "mac"
+    pub fallback_on_error: bool,
+    pub health_interval_secs: u64,
+    pub prompt: String,
     pub model: String,
     pub language: String,
     pub device: String,
     pub compute_type: String,
     pub cpu_threads: u32,
     pub local_only: bool,
+    pub workers: BTreeMap<String, SttWorkerConfig>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SttWorkerConfig {
+    pub kind: String, // "whisper-http", "faster-whisper"
+    pub url: String,
+    pub health_url: String,
+    pub expected_latency_ms: u64,
+    pub allow_insecure_loopback: bool,
+    pub allow_insecure_tailnet: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -124,6 +143,7 @@ impl Default for GatewayConfig {
             resume: false,
             timeout_ms: 40_000,
             allow_insecure_loopback: false,
+            allow_insecure_tailnet: false,
             auth: AuthConfig::default(),
         }
     }
@@ -163,12 +183,30 @@ impl Default for SttConfig {
     fn default() -> Self {
         Self {
             provider: "faster-whisper".into(),
+            location: "auto".into(),
+            fallback_on_error: true,
+            health_interval_secs: 30,
+            prompt: String::new(),
             model: "large-v3".into(),
             language: "pt".into(),
             device: "cpu".into(),
             compute_type: "int8".into(),
             cpu_threads: 4,
             local_only: true,
+            workers: BTreeMap::new(),
+        }
+    }
+}
+
+impl Default for SttWorkerConfig {
+    fn default() -> Self {
+        Self {
+            kind: "whisper-http".into(),
+            url: String::new(),
+            health_url: String::new(),
+            expected_latency_ms: 0,
+            allow_insecure_loopback: false,
+            allow_insecure_tailnet: false,
         }
     }
 }
@@ -306,6 +344,9 @@ impl Config {
         if get_env("AGENTTALK_ALLOW_INSECURE_LOOPBACK").as_deref() == Some("1") {
             self.gateway.allow_insecure_loopback = true;
         }
+        if get_env("AGENTTALK_ALLOW_INSECURE_TAILNET").as_deref() == Some("1") {
+            self.gateway.allow_insecure_tailnet = true;
+        }
         if get_env("AGENTTALK_REMEMBER").as_deref() == Some("1") {
             self.gateway.auth.remember = true;
         }
@@ -324,6 +365,8 @@ impl Config {
         }
 
         set("AGENTTALK_STT_PROVIDER", &mut self.stt.provider);
+        set("AGENTTALK_STT_LOCATION", &mut self.stt.location);
+        set("AGENTTALK_STT_PROMPT", &mut self.stt.prompt);
         set("AGENTTALK_WHISPER_MODEL", &mut self.stt.model);
         set("AGENTTALK_STT_LANGUAGE", &mut self.stt.language);
 
@@ -352,10 +395,12 @@ impl Config {
         }
 
         match self.gateway.protocol.as_str() {
-            "http" | "mcp" => {
-                validate_endpoint_url(&self.gateway.url, self.gateway.allow_insecure_loopback)
-                    .map_err(|e| format!("gateway.url: {e}"))?
-            }
+            "http" | "mcp" => validate_endpoint_url_with_policy(
+                &self.gateway.url,
+                self.gateway.allow_insecure_loopback,
+                self.gateway.allow_insecure_tailnet,
+            )
+            .map_err(|e| format!("gateway.url: {e}"))?,
             "mock" => {}
             other => {
                 return Err(format!(
@@ -374,9 +419,10 @@ impl Config {
         }
 
         if !self.gateway.auth.token_endpoint.is_empty() {
-            validate_endpoint_url(
+            validate_endpoint_url_with_policy(
                 &self.gateway.auth.token_endpoint,
                 self.gateway.allow_insecure_loopback,
+                self.gateway.allow_insecure_tailnet,
             )
             .map_err(|e| format!("gateway.auth.token_endpoint: {e}"))?;
         }
@@ -394,11 +440,45 @@ impl Config {
             }
         }
         match self.stt.provider.as_str() {
-            "faster-whisper" | "mock" => {}
+            "faster-whisper" | "router" | "mock" => {}
             other => {
                 return Err(format!(
-                    "unsupported stt.provider {other:?} (want faster-whisper or mock)"
+                    "unsupported stt.provider {other:?} (want faster-whisper, router, or mock)"
                 ));
+            }
+        }
+        match self.stt.location.as_str() {
+            "auto" | "this-device" | "omarchy" | "mac" => {}
+            other => {
+                return Err(format!(
+                    "unsupported stt.location {other:?} (want auto, this-device, omarchy, or mac)"
+                ));
+            }
+        }
+        for (name, worker) in &self.stt.workers {
+            match worker.kind.as_str() {
+                "whisper-http" => {
+                    validate_endpoint_url_with_policy(
+                        &worker.url,
+                        worker.allow_insecure_loopback,
+                        worker.allow_insecure_tailnet,
+                    )
+                    .map_err(|e| format!("stt.workers.{name}.url: {e}"))?;
+                    if !worker.health_url.is_empty() {
+                        validate_endpoint_url_with_policy(
+                            &worker.health_url,
+                            worker.allow_insecure_loopback,
+                            worker.allow_insecure_tailnet,
+                        )
+                        .map_err(|e| format!("stt.workers.{name}.health_url: {e}"))?;
+                    }
+                }
+                "faster-whisper" => {}
+                other => {
+                    return Err(format!(
+                        "unsupported stt.workers.{name}.kind {other:?} (want whisper-http or faster-whisper)"
+                    ));
+                }
             }
         }
         match self.tts.provider.as_str() {
@@ -425,6 +505,14 @@ impl Config {
 }
 
 pub fn validate_endpoint_url(raw: &str, allow_insecure_loopback: bool) -> Result<(), String> {
+    validate_endpoint_url_with_policy(raw, allow_insecure_loopback, false)
+}
+
+pub fn validate_endpoint_url_with_policy(
+    raw: &str,
+    allow_insecure_loopback: bool,
+    allow_insecure_tailnet: bool,
+) -> Result<(), String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err("must be configured".into());
@@ -449,7 +537,13 @@ pub fn validate_endpoint_url(raw: &str, allow_insecure_loopback: bool) -> Result
     if scheme == "http" && allow_insecure_loopback && is_loopback_host(&host) {
         return Ok(());
     }
-    Err("must use https (or http on loopback only when allow_insecure_loopback is enabled)".into())
+    if scheme == "http" && allow_insecure_tailnet && is_tailnet_cgnat(&host) {
+        return Ok(());
+    }
+    Err(
+        "must use https (or http on loopback/tailnet only when explicitly allowed by config)"
+            .into(),
+    )
 }
 
 pub fn validate_https_only(raw: &str) -> Result<(), String> {
@@ -474,6 +568,16 @@ fn extract_host(authority: &str) -> String {
 
 fn is_loopback_host(host: &str) -> bool {
     matches!(host, "127.0.0.1" | "localhost" | "::1")
+}
+
+fn is_tailnet_cgnat(host: &str) -> bool {
+    // Tailscale uses the RFC 6598 CGNAT range 100.64.0.0/10.
+    host.parse::<Ipv4Addr>()
+        .map(|ip| {
+            let [a, b, _, _] = ip.octets();
+            a == 100 && (b & 0b1100_0000) == 64
+        })
+        .unwrap_or(false)
 }
 
 #[cfg(test)]

@@ -5,4 +5,5 @@ pub mod gateway;
 pub mod keyring;
 pub mod recognizer;
 pub mod session;
+pub mod stt_router;
 pub mod voice;

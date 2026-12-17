@@ -7,6 +7,7 @@ use crate::events::{
 };
 use crate::gateway::{Client, GatewayError, TurnRequest};
 use crate::recognizer::{MockRecognizer, Transcriber, WhisperRecognizer};
+use crate::stt_router::SttRouter;
 use crate::voice::{self, FRAME_BYTES, FRAME_SAMPLES, Frame, TurnToken};
 use std::env;
 use std::path::PathBuf;
@@ -120,6 +121,7 @@ pub fn run_session(
 
     let needs_adapter = cfg.audio.backend == "adapter"
         || cfg.stt.provider == "faster-whisper"
+        || cfg.stt.provider == "router"
         || cfg.tts.provider != "mock"
         || (!cfg.tts.private_provider.is_empty() && cfg.tts.private_provider != "mock");
 
@@ -140,16 +142,25 @@ pub fn run_session(
         String::new()
     };
 
-    let stt: Arc<dyn Transcriber> = if cfg.stt.provider == "mock" {
-        Arc::new(MockRecognizer::new(cfg.audio.mock_utterances.clone()))
-    } else {
-        match WhisperRecognizer::start(&cfg, &adapter_path) {
+    let stt: Arc<dyn Transcriber> = match cfg.stt.provider.as_str() {
+        "mock" => Arc::new(MockRecognizer::new(cfg.audio.mock_utterances.clone())),
+        "router" => match SttRouter::from_config(
+            &cfg,
+            (!adapter_path.is_empty()).then(|| adapter_path.clone()),
+        ) {
+            Ok(r) => Arc::new(r),
+            Err(e) => {
+                let _ = gw.close_session();
+                return Err(SessionError::Message(format!("start stt router: {e}")));
+            }
+        },
+        _ => match WhisperRecognizer::start(&cfg, &adapter_path) {
             Ok(r) => Arc::new(r),
             Err(e) => {
                 let _ = gw.close_session();
                 return Err(SessionError::Message(format!("start whisper: {e}")));
             }
-        }
+        },
     };
 
     let tts: Arc<dyn Synthesizer> = if cfg.tts.provider == "mock"

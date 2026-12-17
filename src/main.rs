@@ -31,7 +31,9 @@ fn print_help() {
          --threshold <UINT>           Minimum speech RMS amplitude\n\
          --speaker-guard              Suppress microphone while speaking\n\
          --audio-backend <BACKEND>    adapter or mock\n\
-         --stt-provider <PROVIDER>    faster-whisper or mock\n\
+         --stt-provider <PROVIDER>    faster-whisper, router, or mock\n\
+         --stt-location <LOC>         auto, this-device, omarchy, or mac\n\
+         --stt-prompt <TEXT>          Optional initial prompt for whisper-http\n\
          --whisper-model <NAME>       Local faster-whisper model name\n\
          --language <CODE>            Transcription language code\n\
          --tts-provider <PROVIDER>    edge-tts, piper, or mock\n\
@@ -138,6 +140,10 @@ fn main() {
             "--stt-provider" => {
                 next_arg(&args, &mut idx, "--stt-provider").map(|v| cfg.stt.provider = v)
             }
+            "--stt-location" => {
+                next_arg(&args, &mut idx, "--stt-location").map(|v| cfg.stt.location = v)
+            }
+            "--stt-prompt" => next_arg(&args, &mut idx, "--stt-prompt").map(|v| cfg.stt.prompt = v),
             "--whisper-model" => {
                 next_arg(&args, &mut idx, "--whisper-model").map(|v| cfg.stt.model = v)
             }
